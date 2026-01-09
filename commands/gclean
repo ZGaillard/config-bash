@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# gclean: delete merged branches safely
+# shellcheck shell=bash
+
+BASH_HOME="${BASH_HOME:-$HOME/.bash}"
+# shellcheck disable=SC1090
+. "$BASH_HOME/_core" || exit 1
+
+gclean() {
+  __CMD_DESC="gclean - delete merged branches safely"
+  __CMD_USAGE="gclean [options]"
+  __CMD_HELP="$(cat <<'EOT'
+  -n, --dry-run         Show branches that would be deleted
+  -b, --base <branch>   Base branch to compare (default: current)
+  -P, --protect <name>  Protect a branch from deletion (can repeat)
+EOT
+)"
+
+  __cmd_init "gclean" "$@" || return
+  [ "${__CMD_EARLY_EXIT:-0}" -eq 1 ] && return 0
+  set -- "${__CMD_ARGS[@]}"
+
+  local dry_run=0
+  local base=""
+  local protected=(main master develop dev)
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -n|--dry-run)
+        dry_run=1; shift ;;
+      -b|--base)
+        [ -n "${2:-}" ] || { __missarg "gclean" "base"; return 2; }
+        base="$2"; shift 2 ;;
+      -P|--protect)
+        [ -n "${2:-}" ] || { __missarg "gclean" "protect"; return 2; }
+        protected+=("$2"); shift 2 ;;
+      --)
+        shift; break ;;
+      -*)
+        __badopt "gclean" "$1"; return 2 ;;
+      *)
+        __badopt "gclean" "$1"; return 2 ;;
+    esac
+  done
+
+  if [ $# -gt 0 ]; then
+    __badopt "gclean" "$1"
+    return 2
+  fi
+
+  __need git "Install git" || return 127
+  git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { __error "Not a git repo"; return 1; }
+
+  local current
+  current=$(git branch --show-current)
+  [ -z "$base" ] && base="$current"
+
+  local merged
+  mapfile -t merged < <(git branch --merged "$base" --format='%(refname:short)')
+
+  if [ ${#merged[@]} -eq 0 ]; then
+    __warn "No merged branches"
+    return 0
+  fi
+
+  local del=()
+  local b
+  for b in "${merged[@]}"; do
+    if [ "$b" = "$current" ]; then
+      continue
+    fi
+    if [ -n "$base" ] && [ "$b" = "$base" ]; then
+      continue
+    fi
+    local skip=0
+    local p
+    for p in "${protected[@]}"; do
+      if [ "$b" = "$p" ]; then
+        skip=1
+        break
+      fi
+    done
+    [ $skip -eq 1 ] && continue
+    del+=("$b")
+  done
+
+  if [ ${#del[@]} -eq 0 ]; then
+    __warn "No branches to delete"
+    return 0
+  fi
+
+  local d
+  for d in "${del[@]}"; do
+    if [ $dry_run -eq 1 ]; then
+      __out "Would delete: $d"
+    else
+      git branch -d -- "$d" | __out_from
+    fi
+  done
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  gclean "$@"
+fi

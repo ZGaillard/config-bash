@@ -1,0 +1,104 @@
+# ~/.bashrc - Bash configuration for interactive shells
+
+# Exit if not running interactively
+case $- in
+    *i*) ;;
+      *) return;;
+esac
+
+# =============================================================================
+# History
+# =============================================================================
+HISTCONTROL=ignoreboth          # Ignore duplicates and space-prefixed commands
+HISTSIZE=10000                  # Commands in memory
+HISTFILESIZE=20000              # Commands in file
+shopt -s histappend             # Append to history, don't overwrite
+
+# =============================================================================
+# Shell Options
+# =============================================================================
+shopt -s checkwinsize           # Update LINES/COLUMNS after each command
+shopt -s globstar               # ** matches all files and directories recursively
+shopt -s cdspell                # Correct minor cd spelling errors
+shopt -s dirspell               # Correct directory name spelling during completion
+
+# =============================================================================
+# Prompt (Catppuccin Latte)
+# =============================================================================
+LATTE_GREEN='\[\033[38;2;64;160;43m\]'
+LATTE_MAUVE='\[\033[38;2;136;57;239m\]'
+LATTE_PEACH='\[\033[38;2;254;100;11m\]'
+RESET='\[\033[00m\]'
+
+PS1="${LATTE_GREEN}\u@\h${RESET}:${LATTE_MAUVE}\w${LATTE_PEACH}\$${RESET} "
+
+# Set terminal title
+case "$TERM" in
+    xterm*|rxvt*) PS1="\[\e]0;\u@\h: \w\a\]$PS1" ;;
+esac
+
+# =============================================================================
+# Colors
+# =============================================================================
+if [[ -x /usr/bin/dircolors ]]; then
+    test -r ~/.dircolors && eval "$(dircolors -b ~/.dircolors)" || eval "$(dircolors -b)"
+fi
+
+# =============================================================================
+# Completions
+# =============================================================================
+if ! shopt -oq posix; then
+    if [[ -f /usr/share/bash-completion/bash_completion ]]; then
+        . /usr/share/bash-completion/bash_completion
+    elif [[ -f /etc/bash_completion ]]; then
+        . /etc/bash_completion
+    fi
+fi
+
+# =============================================================================
+# Less / Pager
+# =============================================================================
+[[ -x /usr/bin/lesspipe ]] && eval "$(SHELL=/bin/sh lesspipe)"
+
+# =============================================================================
+# Load ~/.bash configuration
+# =============================================================================
+[[ -f ~/.bash/init.sh ]] && . ~/.bash/init.sh
+
+# =============================================================================
+# Alert alias (for long running commands: sleep 10; alert)
+# =============================================================================
+alias alert='notify-send --urgency=low -i "$([ $? = 0 ] && echo terminal || echo error)" "$(history|tail -n1|sed -e '\''s/^\s*[0-9]\+\s*//;s/[;&|]\s*alert$//'\'')"'
+
+# =============================================================================
+# NVM (Node Version Manager)
+# =============================================================================
+export NVM_DIR="$HOME/.nvm"
+[[ -s "$NVM_DIR/nvm.sh" ]] && . "$NVM_DIR/nvm.sh"
+[[ -s "$NVM_DIR/bash_completion" ]] && . "$NVM_DIR/bash_completion"
+
+# =============================================================================
+# Android SDK
+# =============================================================================
+export ANDROID_SDK_ROOT=/usr/lib/android-sdk
+export ANDROID_HOME="$ANDROID_SDK_ROOT"
+export ANDROID_NDK_HOME="$ANDROID_SDK_ROOT/ndk/25.2.9519653"
+
+PATH="$ANDROID_SDK_ROOT/emulator:$PATH"
+PATH="$ANDROID_SDK_ROOT/platform-tools:$PATH"
+PATH="$ANDROID_SDK_ROOT/tools:$PATH"
+PATH="$ANDROID_SDK_ROOT/tools/bin:$PATH"
+PATH="$ANDROID_SDK_ROOT/cmake/3.22.1/bin:$PATH"
+PATH="$ANDROID_NDK_HOME:$PATH"
+export PATH
+
+# =============================================================================
+# SDKMAN (must be near end)
+# =============================================================================
+export SDKMAN_DIR="$HOME/.sdkman"
+[[ -s "$HOME/.sdkman/bin/sdkman-init.sh" ]] && . "$HOME/.sdkman/bin/sdkman-init.sh"
+
+# =============================================================================
+# Cargo/Rust
+# =============================================================================
+[[ -f "$HOME/.cargo/env" ]] && . "$HOME/.cargo/env"

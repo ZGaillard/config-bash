@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+# tree: directory tree view
+# shellcheck shell=bash
+
+BASH_HOME="${BASH_HOME:-$HOME/.bash}"
+# shellcheck disable=SC1090
+. "$BASH_HOME/_core" || exit 1
+
+tree() {
+  __CMD_DESC="tree - directory tree view (shadows /usr/bin/tree)"
+  __CMD_USAGE="tree [options] [path]"
+  __CMD_HELP="$(cat <<'EOT'
+  -a, --all            Include hidden files
+  -L, --level <n>      Max depth
+  -d, --dirs-only      Directories only
+  -S, --system         Use system tree directly (passthrough all args)
+
+Note: This command shadows /usr/bin/tree. Use -S or command tree for system tree.
+EOT
+)"
+
+  __cmd_init "tree" "$@" || return
+  [ "${__CMD_EARLY_EXIT:-0}" -eq 1 ] && return 0
+  set -- "${__CMD_ARGS[@]}"
+
+  local all=0
+  local level=""
+  local dirs_only=0
+  local path="."
+  local use_system=0
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -S|--system)
+        use_system=1; shift; break ;;  # Pass remaining args to system tree
+      -a|--all)
+        all=1; shift ;;
+      -L|--level)
+        [ -n "${2:-}" ] || { __missarg "tree" "level"; return 2; }
+        __is_positive_int "$2" || { __die 2 "Invalid level: $2 (must be > 0)"; return 2; }
+        level="$2"
+        shift 2 ;;
+      -d|--dirs-only)
+        dirs_only=1; shift ;;
+      --)
+        shift; break ;;
+      -*)
+        __badopt "tree" "$1"; return 2 ;;
+      *)
+        if [ -n "$path" ] && [ "$path" != "." ]; then
+          __die 2 "Unexpected argument: $1"
+          return 2
+        fi
+        path="$1"; shift ;;
+    esac
+  done
+
+  # Pass through to system tree if -S was used
+  if [ "$use_system" -eq 1 ]; then
+    local tree_cmd
+    tree_cmd="$(__sys_cmd tree || true)"
+    if [ -n "$tree_cmd" ]; then
+      "$tree_cmd" "$@"
+      return $?
+    else
+      __die 127 "System tree not found"
+      return 127
+    fi
+  fi
+
+  if [ $# -gt 0 ]; then
+    if [ -n "$path" ] && [ "$path" != "." ]; then
+      __die 2 "Unexpected argument: $1"
+      return 2
+    fi
+    path="$1"
+    shift
+    if [ $# -gt 0 ]; then
+      __die 2 "Unexpected argument: $1"
+      return 2
+    fi
+  fi
+
+  if [ ! -e "$path" ]; then
+    __error "Not found: $path"
+    return 1
+  fi
+
+  local log_pipe=0
+  if [ -n "${__LOG_FILE:-}" ] || [ "${__LOG_PRINT:-1}" -eq 0 ]; then
+    log_pipe=1
+  fi
+
+  if __has eza; then
+    local args=(--tree --group-directories-first)
+    [ $all -eq 1 ] && args+=(-a)
+    [ -n "$level" ] && args+=(--level "$level")
+    [ $dirs_only -eq 1 ] && args+=(--only-dirs)
+    [ $log_pipe -eq 1 ] && args+=(--color=never)
+
+    if [ $log_pipe -eq 1 ]; then
+      eza "${args[@]}" -- "$path" | __out_from
+    else
+      eza "${args[@]}" -- "$path"
+    fi
+    return $?
+  fi
+
+  local tree_cmd
+  tree_cmd="$(__sys_cmd tree || true)"
+  if [ -n "$tree_cmd" ]; then
+    local args=()
+    [ $all -eq 1 ] && args+=(-a)
+    [ -n "$level" ] && args+=(-L "$level")
+    [ $dirs_only -eq 1 ] && args+=(-d)
+    if [ $log_pipe -eq 0 ] && __isatty 1; then
+      args+=(-C)
+    fi
+
+    if [ $log_pipe -eq 1 ]; then
+      "$tree_cmd" "${args[@]}" -- "$path" | __out_from
+    else
+      "$tree_cmd" "${args[@]}" -- "$path"
+    fi
+    return $?
+  fi
+
+  local find_args=()
+  [ $dirs_only -eq 1 ] && find_args+=(-type d)
+  [ -n "$level" ] && find_args+=(-maxdepth "$level")
+  find "$path" "${find_args[@]}" -print | __out_from
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  tree "$@"
+fi

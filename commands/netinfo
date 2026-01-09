@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# netinfo: network summary
+# shellcheck shell=bash
+
+BASH_HOME="${BASH_HOME:-$HOME/.bash}"
+# shellcheck disable=SC1090
+. "$BASH_HOME/_core" || exit 1
+
+netinfo() {
+  __CMD_DESC="netinfo - network summary"
+  __CMD_USAGE="netinfo"
+
+  __cmd_init "netinfo" "$@" || return
+  [ "${__CMD_EARLY_EXIT:-0}" -eq 1 ] && return 0
+  set -- "${__CMD_ARGS[@]}"
+
+  if [ $# -gt 0 ]; then
+    __badopt "netinfo" "$1"
+    return 2
+  fi
+
+  __out "Hostname: $(hostname)"
+
+  if __has ip; then
+    __info "IP addresses"
+    ip -4 addr show | awk '/inet / {print $2, $NF}' | __out_from
+    __info "Routes"
+    ip route | __out_from
+  elif __has ifconfig; then
+    __info "IP addresses"
+    ifconfig | awk '/inet / {print $2, $1}' | __out_from
+    __info "Routes"
+    if __has route; then
+      route -n | __out_from
+    fi
+  fi
+
+  if [ -f /etc/resolv.conf ]; then
+    __info "DNS"
+    awk '/^nameserver/ {print $2}' /etc/resolv.conf | __out_from
+  fi
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  netinfo "$@"
+fi

@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# proj: select a project directory
+# shellcheck shell=bash
+
+BASH_HOME="${BASH_HOME:-$HOME/.bash}"
+# shellcheck disable=SC1090
+. "$BASH_HOME/_core" || exit 1
+
+proj() {
+  __CMD_DESC="proj - select a project directory"
+  __CMD_USAGE="proj [options]"
+  __CMD_HELP="$(cat <<'EOT'
+  -r, --root <dir>      Add a root directory to scan (can repeat)
+  -d, --depth <n>       Max depth (default: 2)
+  -a, --all             Include hidden directories
+
+Notes:
+  Set BASH_PROJECT_DIRS in local/env.sh as a colon-separated list of roots.
+EOT
+)"
+
+  __cmd_init "proj" "$@" || return
+  [ "${__CMD_EARLY_EXIT:-0}" -eq 1 ] && return 0
+  set -- "${__CMD_ARGS[@]}"
+
+  local roots=()
+  local depth=2
+  local all=0
+
+  if [ -n "${BASH_PROJECT_DIRS:-}" ]; then
+    IFS=':' read -r -a roots <<< "$BASH_PROJECT_DIRS"
+  fi
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -r|--root)
+        [ -n "${2:-}" ] || { __missarg "proj" "root"; return 2; }
+        roots+=("$2"); shift 2 ;;
+      -d|--depth)
+        [ -n "${2:-}" ] || { __missarg "proj" "depth"; return 2; }
+        __is_int "$2" || { __die 2 "Invalid depth: $2"; return 2; }
+        depth="$2"
+        if [ "$depth" -lt 1 ]; then
+          __die 2 "Invalid depth: $depth"
+          return 2
+        fi
+        shift 2 ;;
+      -a|--all)
+        all=1; shift ;;
+      --)
+        shift; break ;;
+      -*)
+        __badopt "proj" "$1"; return 2 ;;
+      *)
+        __badopt "proj" "$1"; return 2 ;;
+    esac
+  done
+
+  if [ $# -gt 0 ]; then
+    __badopt "proj" "$1"
+    return 2
+  fi
+
+  if [ ${#roots[@]} -eq 0 ]; then
+    __die 1 "No roots configured. Set BASH_PROJECT_DIRS or use --root."
+    return 1
+  fi
+
+  local root valid_roots=()
+  for root in "${roots[@]}"; do
+    if [ -d "$root" ]; then
+      valid_roots+=("$root")
+    else
+      __warn "Skipping missing root: $root"
+    fi
+  done
+
+  if [ ${#valid_roots[@]} -eq 0 ]; then
+    __die 1 "No valid roots to scan."
+    return 1
+  fi
+
+  local find_args=( -mindepth 1 -maxdepth "$depth" -type d )
+  if [ $all -eq 0 ]; then
+    find_args+=( -not -path '*/.*' )
+  fi
+
+  local dirs=()
+  local r
+  for r in "${valid_roots[@]}"; do
+    while IFS= read -r d; do
+      dirs+=("$d")
+    done < <(find "$r" "${find_args[@]}" -print 2>/dev/null)
+  done
+
+  if [ ${#dirs[@]} -eq 0 ]; then
+    __warn "No projects found."
+    return 1
+  fi
+
+  local selection=""
+  if __has fzf; then
+    selection=$(printf '%s\n' "${dirs[@]}" | fzf)
+  else
+    selection=$(__choose_one "Select project" "${dirs[@]}")
+  fi
+
+  if [ -n "$selection" ]; then
+    __out "$selection"
+  fi
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  proj "$@"
+fi

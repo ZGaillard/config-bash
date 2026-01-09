@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# _core - shared helpers and loader for bash modules
+
+# Guard against double-sourcing
+if [ -n "${__BASH_CORE_LOADED:-}" ]; then return; fi
+__BASH_CORE_LOADED=1
+__BASH_CORE_VERSION="0.3.0"
+
+# Base paths
+BASH_HOME="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+BASH_MODULE_DIR="$BASH_HOME"
+BASH_CMD_DIR="$BASH_HOME/commands"
+BASH_UTILS_DIR="$BASH_HOME/utils"
+BASH_LOCAL_DIR="$BASH_HOME/local"
+BASH_TEMPLATE_DIR="$BASH_HOME/templates"
+BASH_DOC_DIR="$BASH_HOME/docs"
+
+# PATH for commands
+if [ -d "$BASH_CMD_DIR" ]; then
+  case ":$PATH:" in
+    *":$BASH_CMD_DIR:"*) : ;;
+    *) PATH="$BASH_CMD_DIR:$PATH" ;;
+  esac
+fi
+
+# Load defaults, then user overrides
+# shellcheck disable=SC1090
+. "$BASH_UTILS_DIR/env.sh"
+if [ -f "$BASH_LOCAL_DIR/env.sh" ]; then
+  # shellcheck disable=SC1090
+  . "$BASH_LOCAL_DIR/env.sh"
+fi
+
+# Load utils (order matters)
+# shellcheck disable=SC1090
+. "$BASH_UTILS_DIR/deps.sh"
+. "$BASH_UTILS_DIR/io.sh"
+. "$BASH_UTILS_DIR/parse.sh"
+. "$BASH_UTILS_DIR/fs.sh"
+. "$BASH_UTILS_DIR/sys.sh"
+. "$BASH_UTILS_DIR/logger.sh"
+. "$BASH_UTILS_DIR/render.sh"
+. "$BASH_UTILS_DIR/progress.sh"
+. "$BASH_UTILS_DIR/ui.sh"
+. "$BASH_UTILS_DIR/opts.sh"
+. "$BASH_UTILS_DIR/clip.sh"
+
+# Optional: command-not-found suggestion for your local tools
+# Enable by: export __CORE_CNF_ENABLE=1 in ~/.bash/local/env.sh
+if [ -z "${command_not_found_handle+x}" ] && [ "${__CORE_CNF_ENABLE:-0}" = "1" ]; then
+  command_not_found_handle() {
+    local cmd="$1"; shift || true
+    local moddir="$BASH_CMD_DIR"
+    if [ -f "$moddir/$cmd" ]; then
+      # shellcheck disable=SC1090
+      . "$moddir/$cmd"
+      if type "$cmd" >/dev/null 2>&1; then
+        "$cmd" --help 2>/dev/null | __pager
+        return 127
+      fi
+    fi
+    echo "bash: $cmd: command not found" >&2
+    return 127
+  }
+fi

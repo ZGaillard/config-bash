@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# mk: create files or directories
+# shellcheck shell=bash
+
+BASH_HOME="${BASH_HOME:-$HOME/.bash}"
+# shellcheck disable=SC1090
+. "$BASH_HOME/_core" || exit 1
+
+mk() {
+  __CMD_DESC="mk - create files or directories"
+  __CMD_USAGE="mk [options] <path...>"
+  __CMD_HELP="$(cat <<'EOT'
+  -f, --file            Force file creation
+  -d, --dir             Force directory creation
+
+Notes:
+  Without -f/--file or -d/--dir, paths ending with '/' are treated as
+  directories, paths containing a dot are treated as files, otherwise directories.
+EOT
+)"
+
+  __cmd_init "mk" "$@" || return
+  [ "${__CMD_EARLY_EXIT:-0}" -eq 1 ] && return 0
+  set -- "${__CMD_ARGS[@]}"
+
+  local mode="auto"
+  local force_file=0
+  local force_dir=0
+  local paths=()
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -f|--file)
+        force_file=1; mode="file"; shift ;;
+      -d|--dir)
+        force_dir=1; mode="dir"; shift ;;
+      --)
+        shift; paths+=("$@"); break ;;
+      -*)
+        __badopt "mk" "$1"; return 2 ;;
+      *)
+        paths+=("$1"); shift ;;
+    esac
+  done
+
+  if [ "$force_file" -eq 1 ] && [ "$force_dir" -eq 1 ]; then
+    __die 2 "Conflicting options: --file and --dir"
+    return 2
+  fi
+
+  if [ ${#paths[@]} -eq 0 ]; then
+    __missarg "mk" "path"
+    return 2
+  fi
+
+  local p type parent
+  for p in "${paths[@]}"; do
+    if [ "$mode" = "file" ] && [[ "$p" == */ ]]; then
+      __error "File path cannot end with '/': $p"
+      return 1
+    fi
+
+    if [ "$mode" = "dir" ]; then
+      type="dir"
+    elif [ "$mode" = "file" ]; then
+      type="file"
+    else
+      if [[ "$p" == */ ]]; then
+        type="dir"
+      elif [[ "$p" == *.* ]]; then
+        type="file"
+      else
+        type="dir"
+      fi
+    fi
+
+    if [ -e "$p" ]; then
+      __info "Exists: $p"
+      continue
+    fi
+
+    if [ "$type" = "dir" ]; then
+      mkdir -p -- "$p" || return 1
+      __ok "Created directory: $p"
+    else
+      parent="$(dirname -- "$p")"
+      if [ "$parent" != "." ]; then
+        mkdir -p -- "$parent" || return 1
+      fi
+      touch -- "$p" || return 1
+      __ok "Created file: $p"
+    fi
+  done
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  mk "$@"
+fi

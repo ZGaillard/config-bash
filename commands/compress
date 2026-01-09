@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# compress: create archives
+# shellcheck shell=bash
+
+BASH_HOME="${BASH_HOME:-$HOME/.bash}"
+# shellcheck disable=SC1090
+. "$BASH_HOME/_core" || exit 1
+
+compress() {
+  __CMD_DESC="compress - create archives"
+  __CMD_USAGE="compress [options] <archive> <path...>"
+  __CMD_HELP="$(cat <<'EOT'
+  -f, --format <fmt>     Force format (tar, tar.gz, tar.bz2, tar.xz, zip, 7z)
+  -o, --output <file>    Output archive file (if not using positional)
+
+Examples:
+  compress backup.tar.gz ./project
+  compress -f zip -o backup.zip ./project
+EOT
+)"
+
+  __cmd_init "compress" "$@" || return
+  [ "${__CMD_EARLY_EXIT:-0}" -eq 1 ] && return 0
+  set -- "${__CMD_ARGS[@]}"
+
+  local format="" out=""
+  local inputs=()
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -f|--format)
+        [ -n "${2:-}" ] || { __missarg "compress" "format"; return 2; }
+        format="$2"; shift 2 ;;
+      -o|--output)
+        [ -n "${2:-}" ] || { __missarg "compress" "output"; return 2; }
+        out="$2"; shift 2 ;;
+      --)
+        shift; inputs+=("$@"); break ;;
+      -*)
+        __badopt "compress" "$1"; return 2 ;;
+      *)
+        if [ -z "$out" ]; then
+          out="$1"; shift
+        else
+          inputs+=("$1"); shift
+        fi
+        ;;
+    esac
+  done
+
+  if [ -z "$out" ]; then
+    __error "Missing output archive"; return 1
+  fi
+  if [ ${#inputs[@]} -eq 0 ]; then
+    __error "Missing input paths"; return 1
+  fi
+
+  if [ -z "$format" ]; then
+    case "$out" in
+      *.tar.gz|*.tgz) format="tar.gz" ;;
+      *.tar.bz2|*.tbz2) format="tar.bz2" ;;
+      *.tar.xz|*.txz) format="tar.xz" ;;
+      *.tar) format="tar" ;;
+      *.zip) format="zip" ;;
+      *.7z) format="7z" ;;
+      *) __error "Unknown format for output: $out"; return 2 ;;
+    esac
+  fi
+
+  local quiet=0
+  [ "$__LOG_LEVEL" -eq 0 ] && quiet=1
+
+  __run() {
+    if [ "$quiet" -eq 1 ]; then
+      "$@" >/dev/null 2>&1
+      return $?
+    fi
+    "$@" 2>&1 | __out_from
+    return ${PIPESTATUS[0]}
+  }
+
+  __info "Creating archive: $out"
+
+  case "$format" in
+    tar)
+      __need tar "Install tar" || return 127
+      __run tar -cf "$out" -- "${inputs[@]}" || return $?
+      ;;
+    tar.gz|tgz)
+      __need tar "Install tar" || return 127
+      __run tar -czf "$out" -- "${inputs[@]}" || return $?
+      ;;
+    tar.bz2|tbz2)
+      __need tar "Install tar" || return 127
+      __run tar -cjf "$out" -- "${inputs[@]}" || return $?
+      ;;
+    tar.xz|txz)
+      __need tar "Install tar" || return 127
+      __run tar -cJf "$out" -- "${inputs[@]}" || return $?
+      ;;
+    zip)
+      __need zip "Install zip" || return 127
+      __run zip -r "$out" -- "${inputs[@]}" || return $?
+      ;;
+    7z)
+      __need 7z "Install p7zip" || return 127
+      __run 7z a "$out" -- "${inputs[@]}" || return $?
+      ;;
+    *)
+      __error "Unsupported format: $format"; return 2 ;;
+  esac
+
+  __ok "Created: $out"
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  compress "$@"
+fi

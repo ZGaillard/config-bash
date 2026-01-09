@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# backup: copy files/dirs with timestamp
+# shellcheck shell=bash
+
+BASH_HOME="${BASH_HOME:-$HOME/.bash}"
+# shellcheck disable=SC1090
+. "$BASH_HOME/_core" || exit 1
+
+backup() {
+  __CMD_DESC="backup - copy files/dirs with timestamp"
+  __CMD_USAGE="backup [options] <path...>"
+  __CMD_HELP="$(cat <<'EOT'
+  -s, --suffix <s>       Suffix for backups (default .bak)
+  -o, --out-dir <dir>    Output directory (default: same as source)
+  -n, --dry-run          Show what would be created
+EOT
+)"
+
+  __cmd_init "backup" "$@" || return
+  [ "${__CMD_EARLY_EXIT:-0}" -eq 1 ] && return 0
+  set -- "${__CMD_ARGS[@]}"
+
+  local suffix=".bak"
+  local out_dir=""
+  local dry_run=0
+  local paths=()
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -s|--suffix)
+        [ -n "${2:-}" ] || { __missarg "backup" "suffix"; return 2; }
+        suffix="$2"; shift 2 ;;
+      -o|--out-dir)
+        [ -n "${2:-}" ] || { __missarg "backup" "out-dir"; return 2; }
+        out_dir="$2"; shift 2 ;;
+      -n|--dry-run)
+        dry_run=1; shift ;;
+      --)
+        shift; paths+=("$@"); break ;;
+      -*)
+        __badopt "backup" "$1"; return 2 ;;
+      *)
+        paths+=("$1"); shift ;;
+    esac
+  done
+
+  if [ ${#paths[@]} -eq 0 ]; then
+    __missarg "backup" "path"
+    return 2
+  fi
+
+  if [ -n "$suffix" ] && [[ "$suffix" != .* ]]; then
+    suffix=".$suffix"
+  fi
+
+  local ts
+  ts=$(date +"${BASH_LOG_TIME_FMT}")
+
+  local p base dir dest
+  for p in "${paths[@]}"; do
+    if [ ! -e "$p" ]; then
+      __error "Not found: $p"
+      return 1
+    fi
+
+    base="$(basename -- "$p")"
+    if [ -n "$out_dir" ]; then
+      dir="$out_dir"
+    else
+      dir="$(dirname -- "$p")"
+    fi
+
+    mkdir -p -- "$dir" || return 1
+    dest="$dir/${base}.${ts}${suffix}"
+
+    if [ -e "$dest" ]; then
+      dest="$dir/${base}.${ts}.$$${suffix}"
+    fi
+
+    if [ "$dry_run" -eq 1 ]; then
+      __out "$p -> $dest"
+      continue
+    fi
+
+    if __is_macos; then
+      cp -R -p -- "$p" "$dest" || return 1
+    else
+      cp -a -- "$p" "$dest" || return 1
+    fi
+    __ok "Backed up: $p -> $dest"
+  done
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  backup "$@"
+fi

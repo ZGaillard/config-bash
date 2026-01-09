@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# blog: browse logs in ./logs
+# shellcheck shell=bash
+
+BASH_HOME="${BASH_HOME:-$HOME/.bash}"
+# shellcheck disable=SC1090
+. "$BASH_HOME/_core" || exit 1
+
+blog() {
+  __CMD_DESC="blog - browse logs in ./logs"
+  __CMD_USAGE="blog [options] [file]"
+  __CMD_HELP="$(cat <<'EOT'
+  -L, --last            Show latest log
+  -F, --follow          Follow latest log (tail -f)
+  -s, --select          Pick a log file interactively
+  -d, --dir <dir>       Use a specific logs directory
+EOT
+)"
+
+  __cmd_init "blog" "$@" || return
+  [ "${__CMD_EARLY_EXIT:-0}" -eq 1 ] && return 0
+  set -- "${__CMD_ARGS[@]}"
+
+  local mode="list"
+  local select=0
+  local log_dir="$PWD/${BASH_LOG_DIR_NAME}"
+  local target=""
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -L|--last)
+        mode="last"; shift ;;
+      -F|--follow)
+        mode="follow"; shift ;;
+      -s|--select)
+        select=1; shift ;;
+      -d|--dir)
+        [ -n "${2:-}" ] || { __missarg "blog" "dir"; return 2; }
+        log_dir="$2"; shift 2 ;;
+      --)
+        shift; break ;;
+      -*)
+        __badopt "blog" "$1"; return 2 ;;
+      *)
+        if [ -n "$target" ]; then
+          __die 2 "Unexpected argument: $1"
+          return 2
+        fi
+        target="$1"; shift ;;
+    esac
+  done
+
+  if [ $# -gt 0 ]; then
+    if [ -n "$target" ]; then
+      __die 2 "Unexpected argument: $1"
+      return 2
+    fi
+    target="$1"
+    shift
+    if [ $# -gt 0 ]; then
+      __die 2 "Unexpected argument: $1"
+      return 2
+    fi
+  fi
+
+  if [ ! -d "$log_dir" ]; then
+    __warn "No logs directory: $log_dir"
+    return 1
+  fi
+
+  if [ "$select" -eq 1 ]; then
+    local choice
+    local files
+    mapfile -t files < <(ls -1t "$log_dir" 2>/dev/null)
+    if [ ${#files[@]} -eq 0 ]; then
+      __warn "No logs in $log_dir"
+      return 1
+    fi
+    choice=$(__choose_one "Select a log" "${files[@]}")
+    [ -n "$choice" ] && target="$choice"
+  fi
+
+  if [ -n "$target" ]; then
+    if [ -f "$log_dir/$target" ]; then
+      target="$log_dir/$target"
+    elif [ -f "$target" ]; then
+      :
+    else
+      __error "Log not found: $target"
+      return 1
+    fi
+  fi
+
+  if [ -z "$target" ] && { [ "$mode" = "last" ] || [ "$mode" = "follow" ]; }; then
+    target=$(ls -1t "$log_dir" 2>/dev/null | head -n1)
+    [ -n "$target" ] && target="$log_dir/$target"
+  fi
+
+  case "$mode" in
+    list)
+      ls -1t "$log_dir" 2>/dev/null | __out_from
+      ;;
+    last)
+      if [ -z "$target" ]; then
+        __warn "No logs in $log_dir"
+        return 1
+      fi
+      __render_file "$target" | __out_from
+      ;;
+    follow)
+      if [ -z "$target" ]; then
+        __warn "No logs in $log_dir"
+        return 1
+      fi
+      tail -f "$target" | __out_from
+      ;;
+    *)
+      __badopt "blog" "$mode"; return 2 ;;
+  esac
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  blog "$@"
+fi

@@ -1,0 +1,217 @@
+#!/usr/bin/env bash
+# clipboard: advanced clipboard helper
+# shellcheck shell=bash
+
+BASH_HOME="${BASH_HOME:-$HOME/.bash}"
+# shellcheck disable=SC1090
+. "$BASH_HOME/_core" || exit 1
+
+clipboard() {
+  __CMD_DESC="clipboard - advanced clipboard helper"
+  __CMD_USAGE="clipboard [options]"
+  __CMD_HELP="$(cat <<'EOT'
+  -f, --file <file>             Copy a file to clipboard (overwrite)
+  -F, --file-append <file>      Copy a file to clipboard (append)
+  -t, --tree <dir>              Copy directory tree to clipboard (overwrite)
+  -T, --tree-append <dir>       Copy directory tree to clipboard (append)
+  -a, --append                  Append stdin/selection to clipboard
+  -d, --dir <dir>               Copy tree + file contents under directory
+  -P, --paste                   Paste clipboard to stdout
+  -o, --paste-file <file>       Paste clipboard into a file (append/replace/abort)
+  -O, --paste-file-append <file> Append clipboard to file (create/abort)
+EOT
+)"
+
+  __cmd_init "clipboard" "$@" || return
+  [ "${__CMD_EARLY_EXIT:-0}" -eq 1 ] && return 0
+  set -- "${__CMD_ARGS[@]}"
+
+  local mode="" file="" tree_dir="" paste_file="" append_mode=0
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -F|--file-append)
+        [ -n "${2:-}" ] || { __missarg "clipboard" "file"; return 2; }
+        mode="file"; append_mode=1; file="$2"; shift 2 ;;
+      -f|--file)
+        [ -n "${2:-}" ] || { __missarg "clipboard" "file"; return 2; }
+        mode="file"; append_mode=0; file="$2"; shift 2 ;;
+      -T|--tree-append)
+        [ -n "${2:-}" ] || { __missarg "clipboard" "dir"; return 2; }
+        mode="tree"; append_mode=1; tree_dir="$2"; shift 2 ;;
+      -t|--tree)
+        [ -n "${2:-}" ] || { __missarg "clipboard" "dir"; return 2; }
+        mode="tree"; append_mode=0; tree_dir="$2"; shift 2 ;;
+      -a|--append)
+        mode="stdin"; append_mode=1; shift ;;
+      -d|--dir)
+        [ -n "${2:-}" ] || { __missarg "clipboard" "dir"; return 2; }
+        mode="dir"; tree_dir="$2"; shift 2 ;;
+      -P|--paste)
+        mode="paste"; shift ;;
+      -o|--paste-file)
+        [ -n "${2:-}" ] || { __missarg "clipboard" "file"; return 2; }
+        mode="paste_file"; paste_file="$2"; shift 2 ;;
+      -O|--paste-file-append)
+        [ -n "${2:-}" ] || { __missarg "clipboard" "file"; return 2; }
+        mode="paste_file_append"; paste_file="$2"; shift 2 ;;
+      --)
+        shift; break ;;
+      -*)
+        __badopt "clipboard" "$1"; return 2 ;;
+      *)
+        break ;;
+    esac
+  done
+
+  if [ $# -gt 0 ]; then
+    __die 2 "Unexpected argument: $1"
+    return 2
+  fi
+
+  _get_clipboard_to_var() {
+    local __outvar="$1" tmp
+    tmp=$(mktemp)
+    if __clip_paste >"$tmp" 2>/dev/null; then
+      if [ -s "$tmp" ]; then
+        printf -v "$__outvar" '%s' "$(cat "$tmp")"
+        rm -f "$tmp"
+        return 0
+      fi
+    fi
+    rm -f "$tmp"
+    return 1
+  }
+
+  case "$mode" in
+    file)
+      if [[ -z "$file" || ! -f "$file" ]]; then
+        __error "File not found: $file"; return 1
+      fi
+      if (( append_mode )); then
+        local old new
+        if _get_clipboard_to_var old; then :; else old=""; fi
+        new=$(cat -- "$file")
+        printf "%s\n%s" "$old" "$new" | __clip_copy || { __error "Failed to copy to clipboard"; return 1; }
+        __ok "Appended file to clipboard: $file"
+      else
+        __clip_copy <"$file" || { __error "Failed to copy to clipboard"; return 1; }
+        __ok "File copied to clipboard: $file"
+      fi
+      ;;
+    tree)
+      tree_dir="${tree_dir:-.}"
+      if [[ ! -d "$tree_dir" ]]; then
+        __error "Directory not found: $tree_dir"; return 1
+      fi
+      if (( append_mode )); then
+        local old new
+        if _get_clipboard_to_var old; then :; else old=""; fi
+        if ! new=$(tree --noreport "$tree_dir" 2>/dev/null); then new=$(find "$tree_dir" -print); fi
+        printf "%s\n%s" "$old" "$new" | __clip_copy || { __error "Failed to copy to clipboard"; return 1; }
+        __ok "Appended directory tree to clipboard: $tree_dir"
+      else
+        if tree --noreport "$tree_dir" 2>/dev/null | __clip_copy; then
+          __ok "Directory tree copied to clipboard: $tree_dir"
+        else
+          find "$tree_dir" -print | __clip_copy || { __error "Failed to copy to clipboard"; return 1; }
+          __ok "Directory tree copied to clipboard: $tree_dir"
+        fi
+      fi
+      ;;
+    stdin)
+      if [ -t 0 ]; then __info "Waiting for input (Ctrl+D to end):"; fi
+      local new old
+      new=$(cat -)
+      if (( append_mode )); then
+        if _get_clipboard_to_var old; then :; else old=""; fi
+        printf "%s\n%s" "$old" "$new" | __clip_copy || { __error "Failed to copy to clipboard"; return 1; }
+        __ok "Appended input to clipboard."
+      else
+        printf "%s" "$new" | __clip_copy || { __error "Failed to copy to clipboard"; return 1; }
+        __ok "Input copied to clipboard."
+      fi
+      ;;
+    dir)
+      tree_dir="${tree_dir:-.}"
+      if [[ ! -d "$tree_dir" ]]; then
+        __error "Directory not found: $tree_dir"; return 1
+      fi
+      local tmp
+      tmp=$(mktemp)
+      # Use EXIT/INT/TERM traps for proper cleanup on interrupt
+      trap 'rm -f "$tmp" 2>/dev/null' EXIT INT TERM
+      if ! tree --noreport "$tree_dir" >"$tmp" 2>/dev/null; then
+        find "$tree_dir" -print >"$tmp"
+      fi
+      while IFS= read -r f; do
+        if [ -f "$f" ]; then
+          {
+            echo
+            echo "===== $f ====="
+            cat -- "$f"
+          } >>"$tmp"
+        fi
+      done < <(find "$tree_dir" -type f)
+      if ! __clip_copy <"$tmp"; then
+        __error "Failed to copy to clipboard"
+        rm -f "$tmp"
+        trap - EXIT INT TERM
+        return 1
+      fi
+      rm -f "$tmp"
+      trap - EXIT INT TERM
+      __ok "Directory tree and file contents copied to clipboard: $tree_dir"
+      ;;
+    paste)
+      if ! __clip_paste >/dev/null 2>&1; then
+        __error "Clipboard is empty or not available."; return 1
+      fi
+      __clip_paste | __out_from || return 1
+      ;;
+    paste_file)
+      if [[ -z "$paste_file" ]]; then
+        __error "No file specified."; return 1
+      fi
+      if [[ -e "$paste_file" ]]; then
+        __warn "File '$paste_file' exists. [A]ppend, [R]eplace, [Q]uit?"
+        read -r -n1 choice; echo
+        case "${choice,,}" in
+          a) __clip_paste >> "$paste_file"; __ok "Appended to $paste_file." ;;
+          r) __clip_paste > "$paste_file"; __ok "Replaced $paste_file." ;;
+          *) __error "Aborted."; return 1 ;;
+        esac
+      else
+        __clip_paste > "$paste_file"
+        __ok "Clipboard pasted to $paste_file."
+      fi
+      ;;
+    paste_file_append)
+      if [[ -z "$paste_file" ]]; then
+        __error "No file specified."; return 1
+      fi
+      if [[ ! -e "$paste_file" ]]; then
+        __warn "File '$paste_file' missing. [C]reate, [Q]uit?"
+        read -r -n1 choice; echo
+        case "${choice,,}" in
+          c) __clip_paste > "$paste_file"; __ok "Created and pasted to $paste_file." ;;
+          *) __error "Aborted."; return 1 ;;
+        esac
+      else
+        __clip_paste >> "$paste_file"
+        __ok "Appended to $paste_file."
+      fi
+      ;;
+    *)
+      if [ -t 0 ]; then __info "Waiting for input (Ctrl+D to end):"; fi
+      cat - | __clip_copy || { __error "Failed to copy to clipboard"; return 1; }
+      __ok "Input copied to clipboard."
+      ;;
+  esac
+}
+
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+  clipboard "$@"
+fi
+
+alias clip='clipboard'

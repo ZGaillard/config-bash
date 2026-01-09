@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# here: snapshot of current directory
+# shellcheck shell=bash
+
+BASH_HOME="${BASH_HOME:-$HOME/.bash}"
+# shellcheck disable=SC1090
+. "$BASH_HOME/_core" || exit 1
+
+here() {
+  __CMD_DESC="here - snapshot of current directory"
+  __CMD_USAGE="here [options]"
+  __CMD_HELP="$(cat <<'EOT'
+  -L, --level <n>      Tree depth (default: 2)
+  -n, --no-tree        Skip tree output
+EOT
+)"
+
+  __cmd_init "here" "$@" || return
+  [ "${__CMD_EARLY_EXIT:-0}" -eq 1 ] && return 0
+  set -- "${__CMD_ARGS[@]}"
+
+  local level=2
+  local show_tree=1
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -L|--level)
+        [ -n "${2:-}" ] || { __missarg "here" "level"; return 2; }
+        __is_int "$2" || { __die 2 "Invalid level: $2"; return 2; }
+        level="$2"
+        if [ "$level" -lt 1 ]; then
+          __die 2 "Invalid level: $level"
+          return 2
+        fi
+        shift 2 ;;
+      -n|--no-tree)
+        show_tree=0; shift ;;
+      --)
+        shift; break ;;
+      -*)
+        __badopt "here" "$1"; return 2 ;;
+      *)
+        __badopt "here" "$1"; return 2 ;;
+    esac
+  done
+
+  if [ $# -gt 0 ]; then
+    __badopt "here" "$1"
+    return 2
+  fi
+
+  __out "PWD: $PWD"
+
+  if __has git && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    __info "Git status"
+    git status -sb 2>/dev/null | __out_from
+  fi
+
+  [ $show_tree -eq 0 ] && return 0
+
+  local log_pipe=0
+  if [ -n "${__LOG_FILE:-}" ] || [ "${__LOG_PRINT:-1}" -eq 0 ]; then
+    log_pipe=1
+  fi
+
+  if __has eza; then
+    local args=(--tree --group-directories-first --level "$level")
+    [ $log_pipe -eq 1 ] && args+=(--color=never)
+    if [ $log_pipe -eq 1 ]; then
+      eza "${args[@]}" -- . | __out_from
+    else
+      eza "${args[@]}" -- .
+    fi
+    return $?
+  fi
+
+  local tree_cmd
+  tree_cmd="$(__sys_cmd tree || true)"
+  if [ -n "$tree_cmd" ]; then
+    local args=(-L "$level")
+    if [ $log_pipe -eq 0 ] && __isatty 1; then
+      args+=(-C)
+    fi
+    if [ $log_pipe -eq 1 ]; then
+      "$tree_cmd" "${args[@]}" -- . | __out_from
+    else
+      "$tree_cmd" "${args[@]}" -- .
+    fi
+    return $?
+  fi
+
+  find . -maxdepth "$level" -print | __out_from
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  here "$@"
+fi

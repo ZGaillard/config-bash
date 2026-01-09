@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# catx: pretty file view
+# shellcheck shell=bash
+
+BASH_HOME="${BASH_HOME:-$HOME/.bash}"
+# shellcheck disable=SC1090
+. "$BASH_HOME/_core" || exit 1
+
+catx() {
+  __CMD_DESC="catx - pretty file view"
+  __CMD_USAGE="catx [file...]"
+
+  __cmd_init "catx" "$@" || return
+  [ "${__CMD_EARLY_EXIT:-0}" -eq 1 ] && return 0
+  set -- "${__CMD_ARGS[@]}"
+
+  if [ $# -eq 0 ]; then
+    if [ -t 0 ]; then
+      __missarg "catx" "file"
+      return 2
+    fi
+    __out_from
+    return 0
+  fi
+
+  local multi=0
+  [ $# -gt 1 ] && multi=1
+
+  local f
+  for f in "$@"; do
+    if [ ! -f "$f" ]; then
+      __error "Not found: $f"
+      return 1
+    fi
+
+    if [ $multi -eq 1 ]; then
+      __info "== $f =="
+    fi
+
+    if [ -n "${__LOG_FILE:-}" ] || [ "${__LOG_PRINT:-1}" -eq 0 ]; then
+      __render_file "$f" | __out_from
+    else
+      __render_file "$f"
+    fi
+  done
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  catx "$@"
+fi

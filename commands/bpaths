@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# bpaths: show ~/.bash paths
+# shellcheck shell=bash
+
+BASH_HOME="${BASH_HOME:-$HOME/.bash}"
+# shellcheck disable=SC1090
+. "$BASH_HOME/_core" || exit 1
+
+bpaths() {
+  __CMD_DESC="bpaths - show ~/.bash paths"
+  __CMD_USAGE="bpaths"
+
+  __cmd_init "bpaths" "$@" || return
+  [ "${__CMD_EARLY_EXIT:-0}" -eq 1 ] && return 0
+  set -- "${__CMD_ARGS[@]}"
+
+  if [ $# -gt 0 ]; then
+    __badopt "bpaths" "$1"
+    return 2
+  fi
+
+  __out "BASH_HOME=$BASH_HOME"
+  __out "BASH_CMD_DIR=$BASH_CMD_DIR"
+  __out "BASH_UTILS_DIR=$BASH_UTILS_DIR"
+  __out "BASH_LOCAL_DIR=$BASH_LOCAL_DIR"
+  __out "BASH_TEMPLATE_DIR=$BASH_TEMPLATE_DIR"
+  __out "BASH_DOC_DIR=$BASH_DOC_DIR"
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  bpaths "$@"
+fi

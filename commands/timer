@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# timer: time a command
+# shellcheck shell=bash
+
+BASH_HOME="${BASH_HOME:-$HOME/.bash}"
+# shellcheck disable=SC1090
+. "$BASH_HOME/_core" || exit 1
+
+timer() {
+  __CMD_DESC="timer - time a command"
+  __CMD_USAGE="timer <command...>"
+
+  __cmd_init "timer" "$@" || return
+  [ "${__CMD_EARLY_EXIT:-0}" -eq 1 ] && return 0
+  set -- "${__CMD_ARGS[@]}"
+
+  if [ $# -eq 0 ]; then
+    __missarg "timer" "command"
+    return 2
+  fi
+
+  local start end duration rc
+  start=$(date +%s)
+
+  if [ -n "${__LOG_FILE:-}" ] || [ "${__LOG_PRINT:-1}" -eq 0 ]; then
+    "$@" 2>&1 | __out_from
+    rc=${PIPESTATUS[0]}
+  else
+    "$@"
+    rc=$?
+  fi
+
+  end=$(date +%s)
+  duration=$((end - start))
+
+  if [ $rc -eq 0 ]; then
+    __ok "Completed in $(__seconds_to_duration "$duration")"
+  else
+    __error "Failed in $(__seconds_to_duration "$duration")"
+  fi
+
+  return $rc
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  timer "$@"
+fi

@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# mdview: render markdown
+# shellcheck shell=bash
+
+BASH_HOME="${BASH_HOME:-$HOME/.bash}"
+# shellcheck disable=SC1090
+. "$BASH_HOME/_core" || exit 1
+
+mdview() {
+  __CMD_DESC="mdview - render markdown"
+  __CMD_USAGE="mdview [file]"
+
+  __cmd_init "mdview" "$@" || return
+  [ "${__CMD_EARLY_EXIT:-0}" -eq 1 ] && return 0
+  set -- "${__CMD_ARGS[@]}"
+
+  local file="${1:-}"
+  if [ -n "$file" ]; then
+    shift || true
+    if [ $# -gt 0 ]; then
+      __die 2 "Unexpected argument: $1"
+      return 2
+    fi
+    if [ ! -f "$file" ]; then
+      __error "Not found: $file"
+      return 1
+    fi
+  fi
+
+  local log_pipe=0
+  if [ -n "${__LOG_FILE:-}" ] || [ "${__LOG_PRINT:-1}" -eq 0 ]; then
+    log_pipe=1
+  fi
+
+  if [ -n "$file" ]; then
+    if __has glow && [ $log_pipe -eq 0 ] && __isatty 1; then
+      glow "$file"
+    else
+      cat -- "$file" | __out_from
+    fi
+    return 0
+  fi
+
+  if [ -t 0 ]; then
+    __missarg "mdview" "file or stdin"
+    return 2
+  fi
+
+  if __has glow && [ $log_pipe -eq 0 ] && __isatty 1; then
+    local tmp
+    tmp=$(__mktempf)
+    # Ensure temp file is cleaned up on exit or interrupt
+    trap 'rm -f "$tmp"' EXIT INT TERM
+    cat - > "$tmp"
+    glow "$tmp"
+    rm -f "$tmp"
+    trap - EXIT INT TERM
+  else
+    __out_from
+  fi
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  mdview "$@"
+fi

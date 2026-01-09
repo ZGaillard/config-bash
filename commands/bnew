@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# bnew: create new ~/.bash command from template
+# shellcheck shell=bash
+
+BASH_HOME="${BASH_HOME:-$HOME/.bash}"
+# shellcheck disable=SC1090
+. "$BASH_HOME/_core" || exit 1
+
+bnew() {
+  __CMD_DESC="bnew - create a new command from template"
+  __CMD_USAGE="bnew <name> [description]"
+  __CMD_HELP="$(cat <<'EOT'
+  name           Command name (file will be commands/<name>)
+  description    Optional description used in header and __CMD_DESC
+EOT
+)"
+
+  __cmd_init "bnew" "$@" || return
+  [ "${__CMD_EARLY_EXIT:-0}" -eq 1 ] && return 0
+  set -- "${__CMD_ARGS[@]}"
+
+  local name="${1:-}"
+  shift || true
+  local desc="${*:-short description}"
+
+  if [ -z "$name" ]; then
+    __missarg "bnew" "name"
+    return 2
+  fi
+
+  if ! [[ "$name" =~ ^[A-Za-z0-9_-]+$ ]]; then
+    __die 2 "Invalid name: '$name' (use letters, numbers, '_' or '-')"
+    return 2
+  fi
+
+  local template="$BASH_TEMPLATE_DIR/command.sh"
+  local dest="$BASH_CMD_DIR/$name"
+
+  if [ ! -f "$template" ]; then
+    __die 1 "Missing template: $template"
+    return 1
+  fi
+  if [ -e "$dest" ]; then
+    __die 1 "Command already exists: $dest"
+    return 1
+  fi
+
+  local desc_esc
+  desc_esc=$(printf '%s' "$desc" | sed 's/[&/]/\\&/g')
+
+  cp "$template" "$dest" || return 1
+  __sed_inplace "s/command_name/$name/g" "$dest"
+  __sed_inplace "s/short description/$desc_esc/g" "$dest"
+  __sed_inplace "s/^# command: description/# $name: $desc_esc/" "$dest"
+  chmod +x "$dest"
+
+  __ok "Created $dest"
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  bnew "$@"
+fi

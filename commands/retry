@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# retry: retry a command with backoff
+# shellcheck shell=bash
+
+BASH_HOME="${BASH_HOME:-$HOME/.bash}"
+# shellcheck disable=SC1090
+. "$BASH_HOME/_core" || exit 1
+
+retry() {
+  __CMD_DESC="retry - retry a command with backoff"
+  __CMD_USAGE="retry [options] -- <command...>"
+  __CMD_HELP="$(cat <<'EOT'
+  -n, --count <n>       Number of attempts (default: 3)
+  -w, --wait <sec>      Initial wait in seconds (default: 1)
+  -b, --backoff <f>     Backoff multiplier (default: 2)
+EOT
+)"
+
+  __cmd_init "retry" "$@" || return
+  [ "${__CMD_EARLY_EXIT:-0}" -eq 1 ] && return 0
+  set -- "${__CMD_ARGS[@]}"
+
+  local count=3
+  local wait=1
+  local backoff=2
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -n|--count)
+        [ -n "${2:-}" ] || { __missarg "retry" "count"; return 2; }
+        __is_positive_int "$2" || { __die 2 "Invalid count: $2 (must be > 0)"; return 2; }
+        count="$2"; shift 2 ;;
+      -w|--wait)
+        [ -n "${2:-}" ] || { __missarg "retry" "wait"; return 2; }
+        __is_non_negative_int "$2" || { __die 2 "Invalid wait: $2 (must be >= 0)"; return 2; }
+        wait="$2"; shift 2 ;;
+      -b|--backoff)
+        [ -n "${2:-}" ] || { __missarg "retry" "backoff"; return 2; }
+        __is_positive_int "$2" || { __die 2 "Invalid backoff: $2 (must be > 0)"; return 2; }
+        backoff="$2"; shift 2 ;;
+      --)
+        shift; break ;;
+      -*)
+        __badopt "retry" "$1"; return 2 ;;
+      *)
+        break ;;
+    esac
+  done
+
+  if [ $# -eq 0 ]; then
+    __missarg "retry" "command"
+    return 2
+  fi
+
+  local attempt=1
+  local rc=0
+  local delay="$wait"
+
+  while [ $attempt -le $count ]; do
+    __info "Attempt $attempt/$count: $*"
+
+    if [ -n "${__LOG_FILE:-}" ] || [ "${__LOG_PRINT:-1}" -eq 0 ]; then
+      "$@" 2>&1 | __out_from
+      rc=${PIPESTATUS[0]}
+    else
+      "$@"
+      rc=$?
+    fi
+
+    if [ $rc -eq 0 ]; then
+      __ok "Success"
+      return 0
+    fi
+
+    if [ $attempt -lt $count ]; then
+      __warn "Failed (rc=$rc). Retrying in ${delay}s..."
+      sleep "$delay"
+      delay=$((delay * backoff))
+    fi
+
+    attempt=$((attempt + 1))
+  done
+
+  __error "Failed after $count attempts"
+  return $rc
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  retry "$@"
+fi

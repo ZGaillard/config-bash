@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# ports: list open ports
+# shellcheck shell=bash
+
+BASH_HOME="${BASH_HOME:-$HOME/.bash}"
+# shellcheck disable=SC1090
+. "$BASH_HOME/_core" || exit 1
+
+ports() {
+  __CMD_DESC="ports - list open ports"
+  __CMD_USAGE="ports"
+
+  __cmd_init "ports" "$@" || return
+  [ "${__CMD_EARLY_EXIT:-0}" -eq 1 ] && return 0
+  set -- "${__CMD_ARGS[@]}"
+
+  if [ $# -gt 0 ]; then
+    __badopt "ports" "$1"
+    return 2
+  fi
+
+  if __is_macos; then
+    if __has lsof; then
+      lsof -i -P -n | __out_from
+      return 0
+    fi
+  fi
+
+  if __has ss; then
+    ss -tulpen | __out_from
+  elif ! __is_macos && __has netstat; then
+    netstat -tulpen | __out_from
+  elif __has lsof; then
+    lsof -i -P -n | __out_from
+  else
+    __die 127 "Missing dependency: ss, netstat, or lsof"
+    return 127
+  fi
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  ports "$@"
+fi

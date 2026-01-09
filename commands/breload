@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# breload: reload ~/.bash _core
+# shellcheck shell=bash
+
+BASH_HOME="${BASH_HOME:-$HOME/.bash}"
+# shellcheck disable=SC1090
+. "$BASH_HOME/_core" || exit 1
+
+breload() {
+  __CMD_DESC="breload - reload ~/.bash _core"
+  __CMD_USAGE="breload (must be sourced: . breload or source breload)"
+
+  __cmd_init "breload" "$@" || return
+  [ "${__CMD_EARLY_EXIT:-0}" -eq 1 ] && return 0
+  set -- "${__CMD_ARGS[@]}"
+
+  if [ $# -gt 0 ]; then
+    __badopt "breload" "$1"
+    return 2
+  fi
+
+  # Reset the guard to allow re-sourcing
+  unset __BASH_CORE_LOADED
+
+  # shellcheck disable=SC1090
+  . "$BASH_HOME/_core"
+  __ok "Reloaded $BASH_HOME/_core (v${__BASH_CORE_VERSION:-unknown})"
+}
+
+# When run as a script (not sourced), print instructions
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  # Cannot reload parent shell from a subprocess
+  echo "To reload ~/.bash configuration, run one of:"
+  echo "  source breload"
+  echo "  . breload"
+  echo "  source $HOME/.bash/_core"
+  exit 0
+fi

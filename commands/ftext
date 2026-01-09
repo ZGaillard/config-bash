@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# ftext: search text with rg + fzf
+# shellcheck shell=bash
+
+BASH_HOME="${BASH_HOME:-$HOME/.bash}"
+# shellcheck disable=SC1090
+. "$BASH_HOME/_core" || exit 1
+
+ftext() {
+  __CMD_DESC="ftext - search text with rg + fzf"
+  __CMD_USAGE="ftext [options] <pattern> [path]"
+  __CMD_HELP="$(cat <<'EOT'
+  -i, --ignore-case     Case-insensitive search
+  -g, --glob <glob>     Limit by glob (rg -g)
+  -a, --all             Include hidden and ignored files
+EOT
+)"
+
+  __cmd_init "ftext" "$@" || return
+  [ "${__CMD_EARLY_EXIT:-0}" -eq 1 ] && return 0
+  set -- "${__CMD_ARGS[@]}"
+
+  local ignore=0
+  local glob=""
+  local all=0
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -i|--ignore-case)
+        ignore=1; shift ;;
+      -g|--glob)
+        [ -n "${2:-}" ] || { __missarg "ftext" "glob"; return 2; }
+        glob="$2"; shift 2 ;;
+      -a|--all)
+        all=1; shift ;;
+      --)
+        shift; break ;;
+      -*)
+        __badopt "ftext" "$1"; return 2 ;;
+      *)
+        break ;;
+    esac
+  done
+
+  local pattern="${1:-}"
+  [ -n "$pattern" ] || { __missarg "ftext" "pattern"; return 2; }
+  shift || true
+
+  local path="${1:-.}"
+  shift || true
+  if [ $# -gt 0 ]; then
+    __die 2 "Unexpected argument: $1"
+    return 2
+  fi
+  if [ ! -d "$path" ]; then
+    __error "Not a directory: $path"
+    return 1
+  fi
+
+  __need rg "Install ripgrep (rg)" || return 127
+
+  local rg_color="always"
+  if [ -n "${__LOG_FILE:-}" ] || [ "${__LOG_PRINT:-1}" -eq 0 ]; then
+    rg_color="never"
+  fi
+  local rg_args=(--line-number --no-heading --color="$rg_color")
+  [ $ignore -eq 1 ] && rg_args+=(-i)
+  [ -n "$glob" ] && rg_args+=(-g "$glob")
+  if [ $all -eq 1 ]; then
+    rg_args+=(--hidden --no-ignore -g '!.git/*')
+  fi
+
+  if __has fzf; then
+    local preview_cmd
+    if __has bat; then
+      preview_cmd='bat --style=numbers --color=always --highlight-line {2} {1}'
+    else
+      preview_cmd='sed -n "{2}p" {1}'
+    fi
+
+    local fzf_ansi=()
+    [ "$rg_color" = "always" ] && fzf_ansi+=(--ansi)
+
+    rg "${rg_args[@]}" -- "$pattern" "$path" 2>/dev/null \
+      | fzf "${fzf_ansi[@]}" --delimiter : --nth 3.. --preview "$preview_cmd" \
+      | __out_from
+  else
+    rg "${rg_args[@]}" -- "$pattern" "$path" 2>/dev/null | __out_from
+  fi
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  ftext "$@"
+fi

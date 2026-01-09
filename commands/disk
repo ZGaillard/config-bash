@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# disk: disk usage summary
+# shellcheck shell=bash
+
+BASH_HOME="${BASH_HOME:-$HOME/.bash}"
+# shellcheck disable=SC1090
+. "$BASH_HOME/_core" || exit 1
+
+disk() {
+  __CMD_DESC="disk - disk usage summary"
+  __CMD_USAGE="disk [options] [path]"
+  __CMD_HELP="$(cat <<'EOT'
+  -n, --top <n>         Show top N subdirectories (default: 10)
+  -D, --depth <n>       Depth for du (default: 1)
+EOT
+)"
+
+  __cmd_init "disk" "$@" || return
+  [ "${__CMD_EARLY_EXIT:-0}" -eq 1 ] && return 0
+  set -- "${__CMD_ARGS[@]}"
+
+  local top=10
+  local depth=1
+  local path="."
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -n|--top)
+        [ -n "${2:-}" ] || { __missarg "disk" "top"; return 2; }
+        __is_positive_int "$2" || { __die 2 "Invalid top: $2 (must be > 0)"; return 2; }
+        top="$2"; shift 2 ;;
+      -D|--depth)
+        [ -n "${2:-}" ] || { __missarg "disk" "depth"; return 2; }
+        __is_non_negative_int "$2" || { __die 2 "Invalid depth: $2 (must be >= 0)"; return 2; }
+        depth="$2"; shift 2 ;;
+      --)
+        shift; break ;;
+      -*)
+        __badopt "disk" "$1"; return 2 ;;
+      *)
+        if [ -n "$path" ] && [ "$path" != "." ]; then
+          __die 2 "Unexpected argument: $1"
+          return 2
+        fi
+        path="$1"; shift ;;
+    esac
+  done
+
+  if [ $# -gt 0 ]; then
+    if [ -n "$path" ] && [ "$path" != "." ]; then
+      __die 2 "Unexpected argument: $1"
+      return 2
+    fi
+    path="$1"
+    shift
+    if [ $# -gt 0 ]; then
+      __die 2 "Unexpected argument: $1"
+      return 2
+    fi
+  fi
+
+  if [ ! -d "$path" ]; then
+    __error "Not a directory: $path"
+    return 1
+  fi
+
+  __info "Filesystem usage"
+  df -h "$path" | __out_from
+
+  __info "Top $top entries in $path"
+  if __is_macos; then
+    du -h -d "$depth" -- "$path" 2>/dev/null | sort -hr | head -n "$top" | __out_from
+  else
+    du -h --max-depth="$depth" -- "$path" 2>/dev/null | sort -hr | head -n "$top" | __out_from
+  fi
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  disk "$@"
+fi

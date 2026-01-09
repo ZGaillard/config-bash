@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# bdoctor: check ~/.bash dependencies
+# shellcheck shell=bash
+
+BASH_HOME="${BASH_HOME:-$HOME/.bash}"
+# shellcheck disable=SC1090
+. "$BASH_HOME/_core" || exit 1
+
+bdoctor() {
+  __CMD_DESC="bdoctor - check ~/.bash dependencies"
+  __CMD_USAGE="bdoctor"
+
+  __cmd_init "bdoctor" "$@" || return
+  [ "${__CMD_EARLY_EXIT:-0}" -eq 1 ] && return 0
+  set -- "${__CMD_ARGS[@]}"
+
+  if [ $# -gt 0 ]; then
+    __badopt "bdoctor" "$1"
+    return 2
+  fi
+
+  __info "Checking tools"
+
+  local missing=()
+  local tool
+
+  # Check standard CLI tools
+  for tool in gum fzf bat glow; do
+    if __has "$tool"; then
+      __ok "$tool: installed"
+    else
+      __warn "$tool: missing"
+      missing+=("$tool")
+    fi
+  done
+
+  if [ ${#missing[@]} -gt 0 ]; then
+    __warn "Missing tools: ${missing[*]}"
+  else
+    __ok "All tools installed."
+  fi
+
+  case ":$PATH:" in
+    *":$BASH_CMD_DIR:"*) __ok "commands/ is on PATH" ;;
+    *) __warn "commands/ not on PATH: $BASH_CMD_DIR" ;;
+  esac
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  bdoctor "$@"
+fi

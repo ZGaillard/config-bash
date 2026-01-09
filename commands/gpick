@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# gpick: checkout branch via picker
+# shellcheck shell=bash
+
+BASH_HOME="${BASH_HOME:-$HOME/.bash}"
+# shellcheck disable=SC1090
+. "$BASH_HOME/_core" || exit 1
+
+gpick() {
+  __CMD_DESC="gpick - checkout branch via picker"
+  __CMD_USAGE="gpick [options]"
+  __CMD_HELP="$(cat <<'EOT'
+  -a, --all            Include remote branches
+  -Q, --query <q>      Initial query
+EOT
+)"
+
+  __cmd_init "gpick" "$@" || return
+  [ "${__CMD_EARLY_EXIT:-0}" -eq 1 ] && return 0
+  set -- "${__CMD_ARGS[@]}"
+
+  local include_all=0
+  local query=""
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -a|--all)
+        include_all=1; shift ;;
+      -Q|--query)
+        [ -n "${2:-}" ] || { __missarg "gpick" "query"; return 2; }
+        query="$2"; shift 2 ;;
+      --)
+        shift; break ;;
+      -*)
+        __badopt "gpick" "$1"; return 2 ;;
+      *)
+        __badopt "gpick" "$1"; return 2 ;;
+    esac
+  done
+
+  if [ $# -gt 0 ]; then
+    __badopt "gpick" "$1"
+    return 2
+  fi
+
+  __need git "Install git" || return 127
+  git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { __error "Not a git repo"; return 1; }
+
+  local branches=()
+  if [ $include_all -eq 1 ]; then
+    mapfile -t branches < <(git branch -a --format='%(refname:short)' | sed 's#^remotes/##')
+  else
+    mapfile -t branches < <(git branch --format='%(refname:short)')
+  fi
+
+  if [ ${#branches[@]} -eq 0 ]; then
+    __warn "No branches found"
+    return 1
+  fi
+
+  local selection=""
+  if __has fzf; then
+    local fzf_opts=()
+    [ -n "$query" ] && fzf_opts+=(--query "$query")
+    selection=$(printf '%s\n' "${branches[@]}" | fzf "${fzf_opts[@]}")
+  else
+    selection=$(__choose_one "Select branch" "${branches[@]}")
+  fi
+
+  if [ -n "$selection" ]; then
+    git checkout "$selection" 2>&1 | __out_from
+  fi
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  gpick "$@"
+fi

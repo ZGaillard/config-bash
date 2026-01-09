@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# table: format tabular text
+# shellcheck shell=bash
+
+BASH_HOME="${BASH_HOME:-$HOME/.bash}"
+# shellcheck disable=SC1090
+. "$BASH_HOME/_core" || exit 1
+
+table() {
+  __CMD_DESC="table - format tabular text"
+  __CMD_USAGE="table [options]"
+  __CMD_HELP="$(cat <<'EOT'
+  -s, --separator <sep> Separator for columns (default: whitespace)
+EOT
+)"
+
+  __cmd_init "table" "$@" || return
+  [ "${__CMD_EARLY_EXIT:-0}" -eq 1 ] && return 0
+  set -- "${__CMD_ARGS[@]}"
+
+  local sep=""
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -s|--separator)
+        [ -n "${2:-}" ] || { __missarg "table" "separator"; return 2; }
+        sep="$2"; shift 2 ;;
+      --)
+        shift; break ;;
+      -*)
+        __badopt "table" "$1"; return 2 ;;
+      *)
+        __badopt "table" "$1"; return 2 ;;
+    esac
+  done
+
+  if [ $# -gt 0 ]; then
+    __badopt "table" "$1"
+    return 2
+  fi
+
+  if [ -t 0 ]; then
+    __missarg "table" "stdin"
+    return 2
+  fi
+
+  if __has column; then
+    if [ -n "$sep" ]; then
+      column -t -s "$sep" | __out_from
+    else
+      column -t | __out_from
+    fi
+  else
+    __out_from
+  fi
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  table "$@"
+fi

@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# proc: find or kill processes
+# shellcheck shell=bash
+
+BASH_HOME="${BASH_HOME:-$HOME/.bash}"
+# shellcheck disable=SC1090
+. "$BASH_HOME/_core" || exit 1
+
+proc() {
+  __CMD_DESC="proc - find or kill processes"
+  __CMD_USAGE="proc [options]"
+  __CMD_HELP="$(cat <<'EOT'
+  -k, --kill            Kill selected process(es)
+  -s, --signal <sig>    Signal to send (default: TERM)
+  -m, --multi           Select multiple processes
+  -Q, --query <q>       Initial query
+EOT
+)"
+
+  __cmd_init "proc" "$@" || return
+  [ "${__CMD_EARLY_EXIT:-0}" -eq 1 ] && return 0
+  set -- "${__CMD_ARGS[@]}"
+
+  local do_kill=0
+  local signal="TERM"
+  local multi=0
+  local query=""
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -k|--kill)
+        do_kill=1; shift ;;
+      -s|--signal)
+        [ -n "${2:-}" ] || { __missarg "proc" "signal"; return 2; }
+        signal="$2"; shift 2 ;;
+      -m|--multi)
+        multi=1; shift ;;
+      -Q|--query)
+        [ -n "${2:-}" ] || { __missarg "proc" "query"; return 2; }
+        query="$2"; shift 2 ;;
+      --)
+        shift; break ;;
+      -*)
+        __badopt "proc" "$1"; return 2 ;;
+      *)
+        __badopt "proc" "$1"; return 2 ;;
+    esac
+  done
+
+  if [ $# -gt 0 ]; then
+    __badopt "proc" "$1"
+    return 2
+  fi
+
+  local lines
+  if __is_macos; then
+    mapfile -t lines < <(ps -axo pid,user,comm,args | sed 1d)
+  else
+    mapfile -t lines < <(ps -eo pid,user,comm,args | sed 1d)
+  fi
+  if [ ${#lines[@]} -eq 0 ]; then
+    __warn "No processes found"
+    return 1
+  fi
+
+  local selection=""
+  if __has fzf; then
+    local fzf_opts=()
+    [ $multi -eq 1 ] && fzf_opts+=(-m)
+    [ -n "$query" ] && fzf_opts+=(--query "$query")
+    selection=$(printf '%s\n' "${lines[@]}" | fzf "${fzf_opts[@]}")
+  else
+    if [ $multi -eq 1 ]; then
+      selection=$(__choose_many "Select processes" "${lines[@]}")
+    else
+      selection=$(__choose_one "Select process" "${lines[@]}")
+    fi
+  fi
+
+  [ -n "$selection" ] || return 0
+
+  if [ $do_kill -eq 0 ]; then
+    printf '%s\n' "$selection" | __out_from
+    return 0
+  fi
+
+  local pids=()
+  while IFS= read -r line; do
+    [ -z "$line" ] && continue
+    pids+=("$(awk '{print $1}' <<< "$line")")
+  done <<< "$selection"
+
+  if [ ${#pids[@]} -eq 0 ]; then
+    __warn "No PIDs selected"
+    return 1
+  fi
+
+  local pid
+  for pid in "${pids[@]}"; do
+    if kill -s "$signal" "$pid" 2>/dev/null; then
+      __ok "Sent $signal to PID $pid"
+    else
+      __error "Failed to signal PID $pid"
+    fi
+  done
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  proc "$@"
+fi

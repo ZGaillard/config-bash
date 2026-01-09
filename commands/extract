@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# extract: extract various archive formats
+# shellcheck shell=bash
+
+BASH_HOME="${BASH_HOME:-$HOME/.bash}"
+# shellcheck disable=SC1090
+. "$BASH_HOME/_core" || exit 1
+
+extract() {
+  __CMD_DESC="extract - extract various archive formats"
+  __CMD_USAGE="extract [options] <archive> [<archive> ...]"
+  __CMD_HELP="$(cat <<'EOT'
+Supported formats:
+  .tar.bz2, .tar.gz, .tar.xz, .bz2, .rar, .gz, .tar, .zip, .7z
+EOT
+)"
+
+  __cmd_init "extract" "$@" || return
+  [ "${__CMD_EARLY_EXIT:-0}" -eq 1 ] && return 0
+  set -- "${__CMD_ARGS[@]}"
+
+  local files=()
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --) shift; files+=("$@"); break ;;
+      -*) __badopt "extract" "$1"; return 2 ;;
+      *) files+=("$1"); shift ;;
+    esac
+  done
+
+  if [[ ${#files[@]} -eq 0 ]]; then
+    __error "Usage: extract <archive>"; return 1
+  fi
+
+  local quiet=0
+  [ "$__LOG_LEVEL" -eq 0 ] && quiet=1
+
+  __run_extract() { # __run_extract cmd...
+    if [ "$quiet" -eq 1 ]; then
+      "$@" >/dev/null 2>&1
+      return $?
+    fi
+    "$@" 2>&1 | __out_from
+    return ${PIPESTATUS[0]}
+  }
+
+  local f
+  for f in "${files[@]}"; do
+    if [ ! -f "$f" ]; then
+      __error "Invalid file: $f"
+      return 1
+    fi
+
+    __info "Extracting: $f"
+
+    case "$f" in
+      *.tar.bz2) __need tar "Install tar" || return 127; __run_extract tar xjf -- "$f" ;;
+      *.tar.gz)  __need tar "Install tar" || return 127; __run_extract tar xzf -- "$f" ;;
+      *.tar.xz)  __need tar "Install tar" || return 127; __run_extract tar xJf -- "$f" ;;
+      *.bz2)     __need bunzip2 "Install bzip2" || return 127; __run_extract bunzip2 -- "$f" ;;
+      *.rar)     __need unrar "Install unrar" || return 127; __run_extract unrar x -- "$f" ;;
+      *.gz)      __need gunzip "Install gzip" || return 127; __run_extract gunzip -- "$f" ;;
+      *.tar)     __need tar "Install tar" || return 127; __run_extract tar xf -- "$f" ;;
+      *.zip)     __need unzip "Install unzip" || return 127; __run_extract unzip -- "$f" ;;
+      *.7z)      __need 7z "Install p7zip" || return 127; __run_extract 7z x -- "$f" ;;
+      *)
+        __error "Cannot extract (unknown type): $f"
+        return 2
+        ;;
+    esac
+
+    __ok "Extracted: $f"
+  done
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  extract "$@"
+fi

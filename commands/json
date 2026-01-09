@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# json: pretty print or minify JSON
+# shellcheck shell=bash
+
+BASH_HOME="${BASH_HOME:-$HOME/.bash}"
+# shellcheck disable=SC1090
+. "$BASH_HOME/_core" || exit 1
+
+json() {
+  __CMD_DESC="json - pretty print or minify JSON"
+  __CMD_USAGE="json [options] [file]"
+  __CMD_HELP="$(cat <<'EOT'
+  -m, --minify         Minify JSON instead of pretty printing
+EOT
+)"
+
+  __cmd_init "json" "$@" || return
+  [ "${__CMD_EARLY_EXIT:-0}" -eq 1 ] && return 0
+  set -- "${__CMD_ARGS[@]}"
+
+  local minify=0
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -m|--minify)
+        minify=1; shift ;;
+      --)
+        shift; break ;;
+      -*)
+        __badopt "json" "$1"; return 2 ;;
+      *)
+        break ;;
+    esac
+  done
+
+  local file="${1:-}"
+  if [ -n "$file" ]; then
+    shift || true
+    if [ $# -gt 0 ]; then
+      __die 2 "Unexpected argument: $1"
+      return 2
+    fi
+  fi
+  if [ -n "$file" ] && [ ! -f "$file" ]; then
+    __error "Not found: $file"
+    return 1
+  fi
+
+  local py=""
+  if __has python3; then
+    py="python3"
+  elif __has python; then
+    py="python"
+  else
+    __die 127 "Missing dependency: python3 (or python)"
+    return 127
+  fi
+
+  if [ -z "$file" ] && [ -t 0 ]; then
+    __missarg "json" "file or stdin"
+    return 2
+  fi
+
+  # When reading from stdin, capture it first (heredoc would consume stdin otherwise)
+  local input=""
+  if [ -z "$file" ]; then
+    input=$(cat)
+  fi
+
+  local rc=0
+  local py_output=""
+  local indent_opt="indent=2"
+  [ $minify -eq 1 ] && indent_opt="separators=(',', ':')"
+
+  if [ -n "$file" ]; then
+    py_output=$("$py" -c "
+import json, sys
+try:
+    with open(sys.argv[1], 'r', encoding='utf-8') as f:
+        data = json.load(f)
+    print(json.dumps(data, $indent_opt))
+except json.JSONDecodeError as e:
+    print(f'error:Invalid JSON: {e.msg} (line {e.lineno}, col {e.colno})', file=sys.stderr)
+    sys.exit(1)
+except Exception as e:
+    print(f'error:{e}', file=sys.stderr)
+    sys.exit(1)
+" "$file" 2>&1)
+    rc=$?
+  else
+    py_output=$(printf '%s' "$input" | "$py" -c "
+import json, sys
+try:
+    data = json.load(sys.stdin)
+    print(json.dumps(data, $indent_opt))
+except json.JSONDecodeError as e:
+    print(f'error:Invalid JSON: {e.msg} (line {e.lineno}, col {e.colno})', file=sys.stderr)
+    sys.exit(1)
+except Exception as e:
+    print(f'error:{e}', file=sys.stderr)
+    sys.exit(1)
+" 2>&1)
+    rc=$?
+  fi
+
+  if [ $rc -ne 0 ]; then
+    # Extract error message (remove 'error:' prefix if present)
+    local err_msg="${py_output#error:}"
+    __error "$err_msg"
+    return 1
+  fi
+
+  printf '%s\n' "$py_output" | __out_from
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  json "$@"
+fi

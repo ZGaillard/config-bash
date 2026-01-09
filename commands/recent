@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# recent: list recent directories (zoxide)
+# shellcheck shell=bash
+
+BASH_HOME="${BASH_HOME:-$HOME/.bash}"
+# shellcheck disable=SC1090
+. "$BASH_HOME/_core" || exit 1
+
+recent() {
+  __CMD_DESC="recent - list recent directories (zoxide)"
+  __CMD_USAGE="recent [options]"
+  __CMD_HELP="$(cat <<'EOT'
+  -m, --multi          Select multiple directories
+  -Q, --query <q>      Initial query
+
+Requires: zoxide
+EOT
+)"
+
+  __cmd_init "recent" "$@" || return
+  [ "${__CMD_EARLY_EXIT:-0}" -eq 1 ] && return 0
+  set -- "${__CMD_ARGS[@]}"
+
+  local multi=0
+  local query=""
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -m|--multi)
+        multi=1; shift ;;
+      -Q|--query)
+        [ -n "${2:-}" ] || { __missarg "recent" "query"; return 2; }
+        query="$2"; shift 2 ;;
+      --)
+        shift; break ;;
+      -*)
+        __badopt "recent" "$1"; return 2 ;;
+      *)
+        __badopt "recent" "$1"; return 2 ;;
+    esac
+  done
+
+  if [ $# -gt 0 ]; then
+    __badopt "recent" "$1"
+    return 2
+  fi
+
+  __need zoxide "Install zoxide" || return 127
+
+  local selection=""
+  if __has fzf; then
+    local fzf_opts=()
+    [ $multi -eq 1 ] && fzf_opts+=(-m)
+    [ -n "$query" ] && fzf_opts+=(--query "$query")
+    selection=$(zoxide query -l | fzf "${fzf_opts[@]}")
+  else
+    local dirs
+    mapfile -t dirs < <(zoxide query -l)
+    if [ ${#dirs[@]} -eq 0 ]; then
+      __warn "No recent directories"
+      return 1
+    fi
+    if [ $multi -eq 1 ]; then
+      selection=$(__choose_many "Select directory" "${dirs[@]}")
+    else
+      selection=$(__choose_one "Select directory" "${dirs[@]}")
+    fi
+  fi
+
+  if [ -n "$selection" ]; then
+    printf '%s\n' "$selection" | __out_from
+  fi
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  recent "$@"
+fi
